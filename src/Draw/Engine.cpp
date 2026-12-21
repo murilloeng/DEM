@@ -1,0 +1,401 @@
+//std
+#include <thread>
+#include <stdexcept>
+
+//DEM
+#include "DEM/inc/Model.hpp"
+
+#include "DEM/inc/Draw/Engine.hpp"
+
+#include "DEM/inc/Particles/Particle.hpp"
+
+//Canvas
+#include "Canvas/inc/API/Loader.hpp"
+#include "Canvas/inc/Lights/Ambient.hpp"
+#include "Canvas/inc/Lights/Direction.hpp"
+#include "Canvas/inc/Objects/3D/Sphere.hpp"
+
+static const char command[] = "ffmpeg -y -f rawvideo -loglevel error -pixel_format rgba -video_size %dx%d -framerate 60 -i - -vf vflip -c:v libx264 -preset medium -crf 18 -pix_fmt yuv444p video.mp4";
+
+namespace dem
+{
+	namespace draw
+	{
+		//constructor
+		Engine::Engine(const Model* model) : m_playing{false}, m_show_fps{false}, m_step{0}, m_framerate{60}, m_model{model}
+		{
+			if(m_model->record_steps() == 0)
+			{
+				throw std::runtime_error("Engine: model has no recorded steps (call solve first)!");
+			}
+			setup_glfw();
+			setup_scene();
+			setup_callbacks();
+		}
+
+		//destructor
+		Engine::~Engine(void)
+		{
+			delete m_scene;
+			glfwTerminate();
+		}
+
+		//start
+		void Engine::start(void)
+		{
+			glfwSetTime(0);
+			float t1 = 0, t2;
+			while(!glfwWindowShouldClose(m_window))
+			{
+				//time
+				t2 = (float) glfwGetTime();
+				//play
+				if(m_playing)
+				{
+					update_step_increase(m_window);
+					const uint32_t t = uint32_t(1000 / m_framerate);
+					std::this_thread::sleep_for(std::chrono::milliseconds(t));
+				}
+				//animations
+				glfwPollEvents();
+				m_scene->time(t2);
+				m_scene->update_animations();
+				//draw
+				m_scene->draw();
+				glfwSwapBuffers(m_window);
+				//framerate
+				print_fps(t1, t2);
+			}
+		}
+
+		//data
+		uint32_t Engine::step(void) const
+		{
+			return m_step;
+		}
+		uint32_t Engine::step(uint32_t step)
+		{
+			m_step = step;
+			update_particles();
+			return m_step;
+		}
+
+		bool Engine::show_fps(void) const
+		{
+			return m_show_fps;
+		}
+		bool Engine::show_fps(bool show_fps)
+		{
+			return m_show_fps = show_fps;
+		}
+
+		double Engine::framerate(void) const
+		{
+			return m_framerate;
+		}
+		double Engine::framerate(double framerate)
+		{
+			return m_framerate = framerate;
+		}
+
+		//setup
+		void Engine::setup_glfw(void)
+		{
+			//library
+			if(glfwInit() != GLFW_TRUE)
+			{
+				throw std::runtime_error("GLFW initialization failed!");
+			}
+			//window
+			glfwWindowHint(GLFW_SAMPLES, 4);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+			glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+			m_window = glfwCreateWindow(900, 900, "DEM", nullptr, nullptr);
+			if(!m_window)
+			{
+				glfwTerminate();
+				throw std::runtime_error("GLFW window initialization failed!");
+			}
+			//context
+			glfwMakeContextCurrent(m_window);
+			//v-sync
+			glfwSwapInterval(0);
+			//functions
+			canvas::load_functions();
+		}
+		void Engine::setup_scene(void)
+		{
+			//scene
+			m_scene = new canvas::Scene;
+			canvas::shaders::Shader::add_path("../Canvas/shd/");
+			//particles
+			canvas::cameras::BoundingBox bounding_box;
+			bounding_box.reset();
+			const uint32_t ns = m_model->record_steps();
+			const uint32_t np = uint32_t(m_model->particles().size());
+			for(uint32_t i = 0; i < np; i++)
+			{
+				//sphere
+				canvas::objects::Sphere* sphere = new canvas::objects::Sphere;
+				sphere->color_fill({0.20f, 0.50f, 0.90f, 1.00f});
+				sphere->color_stroke({1.00f, 1.00f, 1.00f, 0.25f});
+				m_spheres.push_back(sphere);
+				m_scene->add_object(sphere);
+				//bounding box
+				const double r = m_model->particle(i)->radius();
+				for(uint32_t j = 0; j < ns; j++)
+				{
+					const double* x = m_model->record_position(j, i);
+					const double x_min[] = {x[0] - r, x[1] - r, x[2] - r};
+					const double x_max[] = {x[0] + r, x[1] + r, x[2] + r};
+					bounding_box.insert_vertex(x_min);
+					bounding_box.insert_vertex(x_max);
+				}
+			}
+			bounding_box.repair();
+			update_particles();
+			//lights
+			m_scene->light().add_direction();
+			m_scene->light().add_direction();
+			m_scene->light().ambient()->color({0.30f, 0.30f, 0.30f});
+			m_scene->light().direction(0)->color({0.60f, 0.60f, 0.60f});
+			m_scene->light().direction(1)->color({0.30f, 0.30f, 0.30f});
+			m_scene->light().direction(0)->direction({+1.00f, +2.00f, +3.00f});
+			m_scene->light().direction(1)->direction({-1.00f, -2.00f, -3.00f});
+			//camera
+			m_scene->setup();
+			m_scene->update();
+			m_scene->camera().fixed_bounding_box(true);
+			m_scene->camera().bounding_box(bounding_box);
+			//screen
+			int32_t width, height;
+			glfwGetWindowSize(m_window, &width, &height);
+			m_scene->camera().callback_reshape(width, height);
+		}
+		void Engine::setup_callbacks(void)
+		{
+			glfwSetWindowUserPointer(m_window, this);
+			glfwSetKeyCallback(m_window, callback_keyboard);
+			glfwSetScrollCallback(m_window, callback_wheel);
+			glfwSetWindowSizeCallback(m_window, callback_resize);
+			glfwSetCursorPosCallback(m_window, callback_position);
+			glfwSetMouseButtonCallback(m_window, callback_button);
+		}
+
+		//print
+		void Engine::print_fps(float& t1, float t2)
+		{
+			if(m_show_fps) printf("FPS: %d\n", uint32_t(1 / (t2 - t1)));
+			t1 = t2;
+		}
+
+		//update
+		void Engine::update_particles(void)
+		{
+			for(uint32_t i = 0; i < m_spheres.size(); i++)
+			{
+				m_spheres[i]->reset();
+				m_spheres[i]->scale(float(m_model->particle(i)->radius()));
+				m_spheres[i]->shift(m_model->record_position(m_step, i));
+			}
+		}
+		void Engine::update_playing(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//playing
+			engine->m_playing = !engine->m_playing;
+		}
+		void Engine::update_recording(GLFWwindow* window)
+		{
+			//data
+			char buffer[512];
+			int32_t width, height;
+			glReadBuffer(GL_BACK);
+			glPixelStorei(GL_PACK_ALIGNMENT, 1);
+			glfwGetFramebufferSize(window, &width, &height);
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			const uint32_t ns = engine->m_model->record_steps();
+			//command
+			sprintf(buffer, command, width, height);
+			//stream
+			FILE* stream = popen(buffer, "w");
+			uint8_t* pixels = new uint8_t[4 * width * height];
+			//steps
+			engine->m_playing = false;
+			for(uint32_t i = 0; i < ns; i++)
+			{
+				engine->step(i);
+				engine->m_scene->update();
+				engine->m_scene->draw();
+				glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+				fwrite(pixels, sizeof(uint8_t), 4 * width * height, stream);
+				glfwSwapBuffers(window);
+			}
+			//close
+			pclose(stream);
+			delete[] pixels;
+		}
+		void Engine::update_step_last(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			const uint32_t ns = engine->m_model->record_steps();
+			//draw
+			engine->step(ns - 1);
+			if(!engine->m_show_fps) printf("step: %d\n", ns - 1);
+			//update
+			engine->m_scene->update();
+		}
+		void Engine::update_step_first(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//draw
+			engine->step(0);
+			if(!engine->m_show_fps) printf("step: %d\n", 0);
+			//update
+			engine->m_scene->update();
+		}
+		void Engine::update_step_increase(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//step
+			const uint32_t is = engine->m_step;
+			const uint32_t ns = engine->m_model->record_steps();
+			//draw
+			engine->step((is + 1) % ns);
+			if(!engine->m_show_fps) printf("step: %d\n", (is + 1) % ns);
+			//update
+			engine->m_scene->update();
+		}
+		void Engine::update_step_decrease(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//step
+			const uint32_t is = engine->m_step;
+			const uint32_t ns = engine->m_model->record_steps();
+			//draw
+			engine->step(is != 0 ? is - 1 : ns - 1);
+			if(!engine->m_show_fps) printf("step: %d\n", is != 0 ? is - 1 : ns - 1);
+			//update
+			engine->m_scene->update();
+		}
+		void Engine::update_framerate_increase(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//framerate
+			engine->m_framerate *= 1.10;
+		}
+		void Engine::update_framerate_decrease(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//framerate
+			engine->m_framerate /= 1.10;
+		}
+
+		//canvas
+		uint32_t Engine::canvas_modifiers(int32_t glfw_modifiers)
+		{
+			//data
+			int32_t glfw_list[] = {
+				GLFW_MOD_ALT, GLFW_MOD_SHIFT, GLFW_MOD_CONTROL};
+			canvas::modifier canvas_list[] = {
+				canvas::modifier::alt, canvas::modifier::shift, canvas::modifier::control};
+			//modifiers
+			uint32_t canvas_modifiers = 0;
+			for(uint32_t i = 0; i < 3; i++)
+			{
+				if(glfw_modifiers & glfw_list[i])
+				{
+					canvas_modifiers |= uint32_t(canvas_list[i]);
+				}
+			}
+			//return
+			return canvas_modifiers;
+		}
+		canvas::button Engine::canvas_button(int32_t glfw_button)
+		{
+			//data
+			int32_t glfw_list[] = {
+				GLFW_MOUSE_BUTTON_LEFT, GLFW_MOUSE_BUTTON_RIGHT, GLFW_MOUSE_BUTTON_MIDDLE};
+			canvas::button canvas_list[] = {
+				canvas::button::left, canvas::button::right, canvas::button::middle};
+			//modifiers
+			for(uint32_t i = 0; i < 3; i++)
+			{
+				if(glfw_button == glfw_list[i])
+				{
+					return canvas_list[i];
+				}
+			}
+			//return
+			return canvas::button::none;
+		}
+
+		//callbacks
+		void Engine::callback_wheel(GLFWwindow* window, double dx1, double dx2)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//camera
+			engine->m_scene->camera().callback_wheel(dx2 < 0);
+			//update
+			glfwSwapBuffers(window);
+		}
+		void Engine::callback_button(GLFWwindow* window, int32_t button, int32_t action, int32_t modifiers)
+		{
+			//data
+			double x1, x2;
+			glfwGetCursorPos(window, &x1, &x2);
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//callback
+			engine->m_scene->camera().callback_mouse(canvas_button(button), action == GLFW_PRESS, int32_t(x1), int32_t(x2), canvas_modifiers(modifiers));
+			//update
+			glfwSwapBuffers(window);
+		}
+		void Engine::callback_resize(GLFWwindow* window, int32_t width, int32_t height)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//camera
+			engine->m_scene->camera().callback_reshape(width, height);
+		}
+		void Engine::callback_position(GLFWwindow* window, double x1, double x2)
+		{
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			engine->m_scene->camera().callback_motion(int32_t(x1), int32_t(x2));
+			glfwSwapBuffers(window);
+		}
+		void Engine::callback_keyboard(GLFWwindow* window, int32_t key, int32_t scancode, int32_t action, int32_t mods)
+		{
+			//data
+			if(action == GLFW_RELEASE) return;
+			const bool shift = mods & GLFW_MOD_SHIFT;
+			const bool control = mods & GLFW_MOD_CONTROL;
+			const char* key_name = glfwGetKeyName(key, 0);
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//play
+			if(shift && key == GLFW_KEY_P) update_playing(window);
+			//recording
+			else if(shift && key == GLFW_KEY_R) update_recording(window);
+			//step
+			else if(control && shift && key == GLFW_KEY_LEFT) update_step_first(window);
+			else if(control && shift && key == GLFW_KEY_RIGHT) update_step_last(window);
+			else if(!control && shift && key == GLFW_KEY_LEFT) update_step_decrease(window);
+			else if(!control && shift && key == GLFW_KEY_RIGHT) update_step_increase(window);
+			//framerate
+			else if(!control && shift && key == GLFW_KEY_UP) update_framerate_increase(window);
+			else if(!control && shift && key == GLFW_KEY_DOWN) update_framerate_decrease(window);
+			//camera
+			else if(key_name) engine->m_scene->camera().callback_key(*key_name);
+			//close
+			else if(key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, true);
+		}
+	}
+}

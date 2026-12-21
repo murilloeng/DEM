@@ -1,0 +1,11 @@
+*
+!*/
+!*.gp
+!*.py
+!*.cpp
+!*.hpp
+!*.dat
+!*.md
+!*Makefile
+!.gitignore
+!.vscode/*.json
