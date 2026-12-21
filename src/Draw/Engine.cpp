@@ -1,4 +1,5 @@
 //std
+#include <cmath>
 #include <thread>
 #include <stdexcept>
 
@@ -7,12 +8,14 @@
 
 #include "DEM/inc/Draw/Engine.hpp"
 
+#include "DEM/inc/Walls/Plane.hpp"
 #include "DEM/inc/Particles/Particle.hpp"
 
 //Canvas
 #include "Canvas/inc/API/Loader.hpp"
 #include "Canvas/inc/Lights/Ambient.hpp"
 #include "Canvas/inc/Lights/Direction.hpp"
+#include "Canvas/inc/Objects/2D/Square.hpp"
 #include "Canvas/inc/Objects/3D/Sphere.hpp"
 
 static const char command[] = "ffmpeg -y -f rawvideo -loglevel error -pixel_format rgba -video_size %dx%d -framerate 60 -i - -vf vflip -c:v libx264 -preset medium -crf 18 -pix_fmt yuv444p video.mp4";
@@ -155,6 +158,8 @@ namespace dem
 			}
 			bounding_box.repair();
 			update_particles();
+			//planes
+			setup_planes(bounding_box);
 			//lights
 			m_scene->light().add_direction();
 			m_scene->light().add_direction();
@@ -172,6 +177,66 @@ namespace dem
 			int32_t width, height;
 			glfwGetWindowSize(m_window, &width, &height);
 			m_scene->camera().callback_reshape(width, height);
+		}
+		void Engine::setup_planes(canvas::cameras::BoundingBox& bounding_box)
+		{
+			//domain: particles and plane points
+			for(const walls::Plane* plane : m_model->planes()) bounding_box.insert_vertex(plane->point());
+			const float* x_min = bounding_box.min();
+			const float* x_max = bounding_box.max();
+			//planes
+			for(const walls::Plane* plane : m_model->planes())
+			{
+				//rotation e3 -> n (axis k, angle t)
+				const double* n = plane->normal();
+				const double* p = plane->point();
+				const double t = acos(fmax(-1.0, fmin(1.0, n[2])));
+				const double r = sqrt(n[0] * n[0] + n[1] * n[1]);
+				const double k[] = {r > 1e-12 ? -n[1] / r : 1, r > 1e-12 ? n[0] / r : 0, 0};
+				//tangent axes: t1 = R * e1, t2 = n x t1
+				double t1[3], t2[3];
+				const double c = cos(t), s = sin(t), ku = k[0];
+				for(unsigned i = 0; i < 3; i++)
+				{
+					const double e = i == 0 ? 1 : 0;
+					const double kxu[] = {0, k[2], -k[1]};
+					t1[i] = e * c + kxu[i] * s + k[i] * ku * (1 - c);
+				}
+				t2[0] = n[1] * t1[2] - n[2] * t1[1];
+				t2[1] = n[2] * t1[0] - n[0] * t1[2];
+				t2[2] = n[0] * t1[1] - n[1] * t1[0];
+				//extent: domain corners projected on the plane
+				double a_min = +1e30, a_max = -1e30, b_min = +1e30, b_max = -1e30;
+				for(unsigned j = 0; j < 8; j++)
+				{
+					double a = 0, b = 0;
+					for(unsigned i = 0; i < 3; i++)
+					{
+						const double x = (j >> i) & 1 ? x_max[i] : x_min[i];
+						a += (x - p[i]) * t1[i];
+						b += (x - p[i]) * t2[i];
+					}
+					a_min = fmin(a_min, a);
+					a_max = fmax(a_max, a);
+					b_min = fmin(b_min, b);
+					b_max = fmax(b_max, b);
+				}
+				//center
+				const double ac = (a_min + a_max) / 2;
+				const double bc = (b_min + b_max) / 2;
+				const canvas::vec3 xc(
+					float(p[0] + ac * t1[0] + bc * t2[0]),
+					float(p[1] + ac * t1[1] + bc * t2[1]),
+					float(p[2] + ac * t1[2] + bc * t2[2]));
+				//square
+				canvas::objects::Square* square = new canvas::objects::Square;
+				square->scale({float(a_max - ac), float(b_max - bc), 1.0f});
+				square->rotate({float(t * k[0]), float(t * k[1]), float(t * k[2])});
+				square->shift(xc);
+				square->color_fill({0.70f, 0.70f, 0.70f, 0.20f});
+				square->color_stroke({1.00f, 1.00f, 1.00f, 0.60f});
+				m_scene->add_object(square);
+			}
 		}
 		void Engine::setup_callbacks(void)
 		{

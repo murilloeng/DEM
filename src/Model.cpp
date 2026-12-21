@@ -1,10 +1,12 @@
 //std
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 
 //DEM
 #include "DEM/inc/Model.hpp"
 
+#include "DEM/inc/Walls/Plane.hpp"
 #include "DEM/inc/Particles/Particle.hpp"
 
 namespace dem
@@ -73,6 +75,24 @@ namespace dem
 		return m_record_positions.data() + 3 * (step * m_particles.size() + index);
 	}
 
+	contacts::Contact& Model::contact(void)
+	{
+		return m_contact;
+	}
+	const contacts::Contact& Model::contact(void) const
+	{
+		return m_contact;
+	}
+
+	walls::Plane* Model::plane(uint32_t index) const
+	{
+		return m_planes[index];
+	}
+	const std::vector<walls::Plane*>& Model::planes(void) const
+	{
+		return m_planes;
+	}
+
 	particles::Particle* Model::particle(uint32_t index) const
 	{
 		return m_particles[index];
@@ -83,6 +103,10 @@ namespace dem
 	}
 
 	//create
+	void Model::create_plane(const double* point, const double* normal)
+	{
+		m_planes.push_back(new walls::Plane(point, normal));
+	}
 	void Model::create_particle(const double* position, double radius, double density)
 	{
 		m_particles.push_back(new particles::Particle(position, radius, density));
@@ -91,7 +115,9 @@ namespace dem
 	//solve
 	void Model::clear(void)
 	{
+		for(walls::Plane* plane : m_planes) delete plane;
 		for(particles::Particle* particle : m_particles) delete particle;
+		m_planes.clear();
 		m_particles.clear();
 		m_record_positions.clear();
 	}
@@ -114,6 +140,21 @@ namespace dem
 		if(m_time_max <= 0) throw std::runtime_error("Model: maximum time must be positive!");
 		if(m_record == 0) throw std::runtime_error("Model: record interval must be positive!");
 		for(const particles::Particle* particle : m_particles) particle->check();
+		//contacts
+		if(m_particles.size() > 1 || (!m_particles.empty() && !m_planes.empty()))
+		{
+			//time step (at least 10 steps per contact)
+			m_contact.check();
+			double mass_min = m_particles[0]->mass();
+			for(const particles::Particle* particle : m_particles) mass_min = fmin(mass_min, particle->mass());
+			const double t_c = m_contact.duration(m_particles.size() > 1 ? mass_min / 2 : mass_min);
+			if(m_step > t_c / 10)
+			{
+				char message[256];
+				sprintf(message, "Model: time step %.2e too large for contact duration %.2e (use step <= %.2e)!", m_step, t_c, t_c / 10);
+				throw std::runtime_error(message);
+			}
+		}
 	}
 	void Model::setup(void)
 	{
@@ -123,11 +164,32 @@ namespace dem
 	}
 	void Model::update(void)
 	{
-		//semi-implicit Euler: forces -> velocities -> positions
+		//external forces
 		for(particles::Particle* particle : m_particles)
 		{
 			particle->force_reset();
 			particle->force_add(m_gravity, particle->mass());
+		}
+		//contacts: particle-particle (brute force)
+		const uint32_t np = uint32_t(m_particles.size());
+		for(uint32_t i = 0; i < np; i++)
+		{
+			for(uint32_t j = i + 1; j < np; j++)
+			{
+				m_contact.apply(m_particles[i], m_particles[j]);
+			}
+		}
+		//contacts: particle-wall
+		for(particles::Particle* particle : m_particles)
+		{
+			for(const walls::Plane* plane : m_planes)
+			{
+				m_contact.apply(particle, plane);
+			}
+		}
+		//semi-implicit Euler: velocities -> positions
+		for(particles::Particle* particle : m_particles)
+		{
 			particle->update(m_step);
 		}
 	}

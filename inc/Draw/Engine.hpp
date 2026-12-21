@@ -52,6 +52,7 @@ namespace dem
 			//setup
 			void setup_glfw(void);
 			void setup_scene(void);
+			void setup_planes(canvas::cameras::BoundingBox&);
 			void setup_callbacks(void);
 
 			//print

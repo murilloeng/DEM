@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 //Test
+#include "DEM/Test/inc/Contacts.hpp"
 #include "DEM/Test/inc/Particles.hpp"
 
 int main(void)
@@ -11,7 +12,7 @@ int main(void)
 	try
 	{
 		//test
-		test::particles::free_fall();
+		test::contacts::pile();
 	}
 	catch(const std::exception& exception)
 	{

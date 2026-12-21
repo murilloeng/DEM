@@ -4,8 +4,15 @@
 #include <vector>
 #include <cstdint>
 
+//DEM
+#include "DEM/inc/Contacts/Contact.hpp"
+
 namespace dem
 {
+	namespace walls
+	{
+		class Plane;
+	}
 	namespace particles
 	{
 		class Particle;
@@ -41,10 +48,17 @@ namespace dem
 		uint32_t record_steps(void) const;
 		const double* record_position(uint32_t, uint32_t) const;
 
+		contacts::Contact& contact(void);
+		const contacts::Contact& contact(void) const;
+
+		walls::Plane* plane(uint32_t) const;
+		const std::vector<walls::Plane*>& planes(void) const;
+
 		particles::Particle* particle(uint32_t) const;
 		const std::vector<particles::Particle*>& particles(void) const;
 
 		//create
+		void create_plane(const double*, const double*);
 		void create_particle(const double*, double, double);
 
 		//solve
@@ -63,7 +77,9 @@ namespace dem
 		double m_gravity[3];
 		uint32_t m_record;
 		uint32_t m_counter;
+		contacts::Contact m_contact;
 		std::vector<double> m_record_positions;
+		std::vector<walls::Plane*> m_planes;
 		std::vector<particles::Particle*> m_particles;
 	};
 }
