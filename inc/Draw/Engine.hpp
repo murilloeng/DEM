@@ -13,12 +13,9 @@
 namespace dem
 {
 	class Model;
-}
-namespace canvas
-{
-	namespace objects
+	namespace draw
 	{
-		class Sphere;
+		class Particles;
 	}
 }
 
@@ -59,7 +56,6 @@ namespace dem
 			void print_fps(float&, float);
 
 			//update
-			void update_particles(void);
 			static void update_playing(GLFWwindow*);
 			static void update_recording(GLFWwindow*);
 			static void update_step_last(GLFWwindow*);
@@ -88,7 +84,7 @@ namespace dem
 			const Model* m_model;
 			GLFWwindow* m_window;
 			canvas::Scene* m_scene;
-			std::vector<canvas::objects::Sphere*> m_spheres;
+			Particles* m_particles;
 		};
 	}
 }

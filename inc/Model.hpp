@@ -45,8 +45,11 @@ namespace dem
 		uint32_t record(void) const;
 		uint32_t record(uint32_t);
 
+		bool silent(bool);
+		bool silent(void) const;
+
 		uint32_t record_steps(void) const;
-		const double* record_position(uint32_t, uint32_t) const;
+		const float* record_position(uint32_t, uint32_t) const;
 
 		contacts::Contact& contact(void);
 		const contacts::Contact& contact(void) const;
@@ -70,15 +73,28 @@ namespace dem
 		virtual void record_state(void);
 
 	protected:
+		//contacts
+		void contact_grid(void);
+		void contact_forces(void);
+
+	protected:
 		//data
 		double m_time;
 		double m_step;
 		double m_time_max;
 		double m_gravity[3];
+		bool m_silent;
 		uint32_t m_record;
 		uint32_t m_counter;
+		double m_cell_size;
+		double m_radius_max;
+		double m_cell_min[3];
+		uint32_t m_cell_count[3];
+		std::vector<uint32_t> m_cell_index;
+		std::vector<uint32_t> m_cell_start;
+		std::vector<uint32_t> m_cell_items;
 		contacts::Contact m_contact;
-		std::vector<double> m_record_positions;
+		std::vector<float> m_record_positions;
 		std::vector<walls::Plane*> m_planes;
 		std::vector<particles::Particle*> m_particles;
 	};

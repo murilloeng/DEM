@@ -9,3 +9,5 @@
 !*Makefile
 !.gitignore
 !.vscode/*.json
+!*.vert
+!*.frag

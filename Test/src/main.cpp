@@ -12,7 +12,7 @@ int main(void)
 	try
 	{
 		//test
-		test::contacts::pile();
+		test::contacts::collapse();
 	}
 	catch(const std::exception& exception)
 	{

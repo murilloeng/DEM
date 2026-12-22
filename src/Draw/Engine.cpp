@@ -7,6 +7,7 @@
 #include "DEM/inc/Model.hpp"
 
 #include "DEM/inc/Draw/Engine.hpp"
+#include "DEM/inc/Draw/Particles.hpp"
 
 #include "DEM/inc/Walls/Plane.hpp"
 #include "DEM/inc/Particles/Particle.hpp"
@@ -16,7 +17,6 @@
 #include "Canvas/inc/Lights/Ambient.hpp"
 #include "Canvas/inc/Lights/Direction.hpp"
 #include "Canvas/inc/Objects/2D/Square.hpp"
-#include "Canvas/inc/Objects/3D/Sphere.hpp"
 
 static const char command[] = "ffmpeg -y -f rawvideo -loglevel error -pixel_format rgba -video_size %dx%d -framerate 60 -i - -vf vflip -c:v libx264 -preset medium -crf 18 -pix_fmt yuv444p video.mp4";
 
@@ -25,7 +25,7 @@ namespace dem
 	namespace draw
 	{
 		//constructor
-		Engine::Engine(const Model* model) : m_playing{false}, m_show_fps{false}, m_step{0}, m_framerate{60}, m_model{model}
+		Engine::Engine(const Model* model) : m_playing{false}, m_show_fps{false}, m_step{0}, m_framerate{60}, m_model{model}, m_particles{nullptr}
 		{
 			if(m_model->record_steps() == 0)
 			{
@@ -79,7 +79,7 @@ namespace dem
 		uint32_t Engine::step(uint32_t step)
 		{
 			m_step = step;
-			update_particles();
+			m_particles->step(step);
 			return m_step;
 		}
 
@@ -131,25 +131,22 @@ namespace dem
 		{
 			//scene
 			m_scene = new canvas::Scene;
+			canvas::shaders::Shader::add_path("shd/");
 			canvas::shaders::Shader::add_path("../Canvas/shd/");
 			//particles
+			m_particles = new Particles(m_model);
+			m_scene->add_object(m_particles);
+			//bounding box
 			canvas::cameras::BoundingBox bounding_box;
 			bounding_box.reset();
 			const uint32_t ns = m_model->record_steps();
 			const uint32_t np = uint32_t(m_model->particles().size());
 			for(uint32_t i = 0; i < np; i++)
 			{
-				//sphere
-				canvas::objects::Sphere* sphere = new canvas::objects::Sphere;
-				sphere->color_fill({0.20f, 0.50f, 0.90f, 1.00f});
-				sphere->color_stroke({1.00f, 1.00f, 1.00f, 0.25f});
-				m_spheres.push_back(sphere);
-				m_scene->add_object(sphere);
-				//bounding box
 				const double r = m_model->particle(i)->radius();
 				for(uint32_t j = 0; j < ns; j++)
 				{
-					const double* x = m_model->record_position(j, i);
+					const float* x = m_model->record_position(j, i);
 					const double x_min[] = {x[0] - r, x[1] - r, x[2] - r};
 					const double x_max[] = {x[0] + r, x[1] + r, x[2] + r};
 					bounding_box.insert_vertex(x_min);
@@ -157,7 +154,6 @@ namespace dem
 				}
 			}
 			bounding_box.repair();
-			update_particles();
 			//planes
 			setup_planes(bounding_box);
 			//lights
@@ -256,15 +252,6 @@ namespace dem
 		}
 
 		//update
-		void Engine::update_particles(void)
-		{
-			for(uint32_t i = 0; i < m_spheres.size(); i++)
-			{
-				m_spheres[i]->reset();
-				m_spheres[i]->scale(float(m_model->particle(i)->radius()));
-				m_spheres[i]->shift(m_model->record_position(m_step, i));
-			}
-		}
 		void Engine::update_playing(GLFWwindow* window)
 		{
 			//data

@@ -11,7 +11,7 @@ namespace dem
 	{
 		//constructor
 		Particle::Particle(const double* position, double radius, double density) :
-			m_radius(radius), m_density(density), m_force{0, 0, 0}, m_position{position[0], position[1], position[2]}, m_velocity{0, 0, 0}
+			m_mass{4 * M_PI * density * radius * radius * radius / 3}, m_radius{radius}, m_density{density}, m_force{0, 0, 0}, m_position{position[0], position[1], position[2]}, m_velocity{0, 0, 0}
 		{
 			return;
 		}
@@ -25,7 +25,7 @@ namespace dem
 		//data
 		double Particle::mass(void) const
 		{
-			return 4 * M_PI * m_density * m_radius * m_radius * m_radius / 3;
+			return m_mass;
 		}
 		double Particle::radius(void) const
 		{
@@ -57,11 +57,13 @@ namespace dem
 		//forces
 		void Particle::force_reset(void)
 		{
-			for(unsigned i = 0; i < 3; i++) m_force[i] = 0;
+			m_force[0] = m_force[1] = m_force[2] = 0;
 		}
 		void Particle::force_add(const double* force, double scale)
 		{
-			for(unsigned i = 0; i < 3; i++) m_force[i] += scale * force[i];
+			m_force[0] += scale * force[0];
+			m_force[1] += scale * force[1];
+			m_force[2] += scale * force[2];
 		}
 
 		//analysis
@@ -72,12 +74,16 @@ namespace dem
 		}
 		void Particle::update(double step)
 		{
-			const double m = mass();
-			for(unsigned i = 0; i < 3; i++)
-			{
-				m_velocity[i] += step * m_force[i] / m;
-				m_position[i] += step * m_velocity[i];
-			}
+			//data
+			const double m = m_mass;
+			//velocity
+			m_velocity[0] += step * m_force[0] / m;
+			m_velocity[1] += step * m_force[1] / m;
+			m_velocity[2] += step * m_force[2] / m;
+			//position
+			m_position[0] += step * m_velocity[0];
+			m_position[1] += step * m_velocity[1];
+			m_position[2] += step * m_velocity[2];
 		}
 	}
 }

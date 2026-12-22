@@ -38,6 +38,7 @@ namespace dem
 
 		protected:
 			//data
+			double m_mass;
 			double m_radius;
 			double m_density;
 			double m_force[3];

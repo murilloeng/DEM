@@ -12,7 +12,7 @@ namespace dem
 	namespace contacts
 	{
 		//constructor
-		Contact::Contact(void) : m_stiffness(1.00e+06), m_restitution(1.00e+00)
+		Contact::Contact(void) : m_stiffness{1.00e+06}, m_restitution{1.00e+00}, m_damping_ratio{0}
 		{
 			return;
 		}
@@ -39,7 +39,9 @@ namespace dem
 		}
 		double Contact::restitution(double restitution)
 		{
-			return m_restitution = restitution;
+			m_restitution = restitution;
+			m_damping_ratio = damping_ratio();
+			return m_restitution;
 		}
 
 		//analysis
@@ -50,13 +52,12 @@ namespace dem
 		}
 		double Contact::damping_ratio(void) const
 		{
-			//linear spring-dashpot: e = exp(-zeta * pi / sqrt(1 - zeta^2))
 			const double a = log(m_restitution);
 			return -a / sqrt(M_PI * M_PI + a * a);
 		}
 		double Contact::damping(double mass) const
 		{
-			return 2 * damping_ratio() * sqrt(mass * m_stiffness);
+			return 2 * m_damping_ratio * sqrt(mass * m_stiffness);
 		}
 		double Contact::duration(double mass) const
 		{
@@ -65,56 +66,73 @@ namespace dem
 		}
 
 		//forces
-		double Contact::force(double overlap, double velocity, double mass) const
+		double Contact::force_normal(double overlap, double velocity, double mass) const
 		{
-			//normal force (positive pushes apart), velocity < 0 means approaching
 			return m_stiffness * overlap - damping(mass) * velocity;
 		}
 		bool Contact::apply(particles::Particle* p1, particles::Particle* p2) const
 		{
-			//data
-			double n[3], d = 0, vn = 0;
-			const double* x1 = p1->position();
-			const double* x2 = p2->position();
-			const double* v1 = p1->velocity();
-			const double* v2 = p2->velocity();
-			//distance
-			for(unsigned i = 0; i < 3; i++)
-			{
-				n[i] = x2[i] - x1[i];
-				d += n[i] * n[i];
-			}
-			d = sqrt(d);
-			const double overlap = p1->radius() + p2->radius() - d;
-			if(overlap <= 0 || d == 0) return false;
-			//normal
-			for(unsigned i = 0; i < 3; i++)
-			{
-				n[i] /= d;
-				vn += (v2[i] - v1[i]) * n[i];
-			}
 			//force
-			const double m1 = p1->mass();
-			const double m2 = p2->mass();
-			const double fn = force(overlap, vn, m1 * m2 / (m1 + m2));
-			p1->force_add(n, -fn);
-			p2->force_add(n, +fn);
+			double f[] = {0, 0, 0};
+			if(!force(p1, p2, f)) return false;
+			//apply
+			p1->force_add(f, +1);
+			p2->force_add(f, -1);
 			//return
 			return true;
 		}
 		bool Contact::apply(particles::Particle* particle, const walls::Plane* plane) const
 		{
+			//force
+			double f[] = {0, 0, 0};
+			if(!force(particle, plane, f)) return false;
+			//apply
+			particle->force_add(f);
+			//return
+			return true;
+		}
+		bool Contact::force(const particles::Particle* p1, const particles::Particle* p2, double* f) const
+		{
+			//data
+			const double* x1 = p1->position();
+			const double* x2 = p2->position();
+			const double r = p1->radius() + p2->radius();
+			double n[] = {x2[0] - x1[0], x2[1] - x1[1], x2[2] - x1[2]};
+			//distance
+			const double d2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+			if(d2 >= r * r || d2 == 0) return false;
+			//normal
+			const double d = sqrt(d2);
+			n[0] /= d;
+			n[1] /= d;
+			n[2] /= d;
+			//velocity
+			const double* v1 = p1->velocity();
+			const double* v2 = p2->velocity();
+			const double vn = (v2[0] - v1[0]) * n[0] + (v2[1] - v1[1]) * n[1] + (v2[2] - v1[2]) * n[2];
+			//force on p1
+			const double m1 = p1->mass();
+			const double m2 = p2->mass();
+			const double fn = force_normal(r - d, vn, m1 * m2 / (m1 + m2));
+			f[0] -= fn * n[0];
+			f[1] -= fn * n[1];
+			f[2] -= fn * n[2];
+			//return
+			return true;
+		}
+		bool Contact::force(const particles::Particle* particle, const walls::Plane* plane, double* f) const
+		{
 			//data
 			const double* n = plane->normal();
-			const double d = plane->distance(particle->position());
-			const double overlap = particle->radius() - d;
-			if(overlap <= 0) return false;
-			//velocity
-			double vn = 0;
 			const double* v = particle->velocity();
-			for(unsigned i = 0; i < 3; i++) vn += v[i] * n[i];
+			const double overlap = particle->radius() - plane->distance(particle->position());
+			if(overlap <= 0) return false;
 			//force
-			particle->force_add(n, force(overlap, vn, particle->mass()));
+			const double vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+			const double fn = force_normal(overlap, vn, particle->mass());
+			f[0] += fn * n[0];
+			f[1] += fn * n[1];
+			f[2] += fn * n[2];
 			//return
 			return true;
 		}
