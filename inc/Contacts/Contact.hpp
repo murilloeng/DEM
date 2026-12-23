@@ -32,6 +32,15 @@ namespace dem
 			double restitution(double);
 			double restitution(void) const;
 
+			double friction(double);
+			double friction(void) const;
+
+			double rolling(double);
+			double rolling(void) const;
+
+			double stiffness_ratio(double);
+			double stiffness_ratio(void) const;
+
 			//analysis
 			void check(void) const;
 			double damping(double) const;
@@ -49,9 +58,12 @@ namespace dem
 			double force_normal(double, double, double) const;
 
 			//data
+			double m_rolling;
+			double m_friction;
 			double m_stiffness;
 			double m_restitution;
 			double m_damping_ratio;
+			double m_stiffness_ratio;
 		};
 	}
 }

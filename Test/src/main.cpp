@@ -12,7 +12,7 @@ int main(void)
 	try
 	{
 		//test
-		test::contacts::spin();
+		test::contacts::heap();
 	}
 	catch(const std::exception& exception)
 	{

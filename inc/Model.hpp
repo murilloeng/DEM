@@ -82,8 +82,18 @@ namespace dem
 		void contact_grid(void);
 		void contact_cells(void);
 		void contact_forces(void);
+		void contact_history(void);
 		void contact_bounds(double*, double*) const;
 		void contact_reorder(std::vector<double>&, uint32_t);
+
+		//history: tangential spring and rolling torque of a contact (owner is the particle that computes it, walls are -1 - index)
+		struct History
+		{
+			uint32_t m_index;
+			double m_spring[3];
+			double m_rolling[3];
+		};
+		static const uint32_t m_history_size = 12;
 
 	protected:
 		//data
@@ -112,6 +122,13 @@ namespace dem
 		std::vector<double> m_buffer;
 		std::vector<double> m_position;
 		std::vector<double> m_velocity;
+		std::vector<double> m_omega;
+		std::vector<double> m_torque;
+		uint32_t m_history_overflow;
+		std::vector<History> m_history_items;
+		std::vector<History> m_history_block;
+		std::vector<uint32_t> m_history_start;
+		std::vector<uint32_t> m_history_count;
 		contacts::Contact m_contact;
 		std::vector<double> m_record_times;
 		std::vector<double> m_record_grids;

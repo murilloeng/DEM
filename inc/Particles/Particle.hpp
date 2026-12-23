@@ -26,6 +26,8 @@ namespace dem
 			double density(void) const;
 
 			const double* force(void) const;
+			const double* omega(void) const;
+			const double* omega(const double*);
 			const double* position(void) const;
 			const double* position(const double*);
 			const double* velocity(void) const;
@@ -46,6 +48,7 @@ namespace dem
 			double m_radius;
 			double m_density;
 			double m_force[3];
+			double m_omega[3];
 			double m_position[3];
 			double m_velocity[3];
 		};

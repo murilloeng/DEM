@@ -12,7 +12,7 @@ namespace dem
 	namespace contacts
 	{
 		//constructor
-		Contact::Contact(void) : m_stiffness{1.00e+06}, m_restitution{1.00e+00}, m_damping_ratio{0}
+		Contact::Contact(void) : m_rolling{0}, m_friction{0}, m_stiffness{1.00e+06}, m_restitution{1.00e+00}, m_damping_ratio{0}, m_stiffness_ratio{2.00e+00 / 7.00e+00}
 		{
 			return;
 		}
@@ -44,9 +44,39 @@ namespace dem
 			return m_restitution;
 		}
 
+		double Contact::friction(void) const
+		{
+			return m_friction;
+		}
+		double Contact::friction(double friction)
+		{
+			return m_friction = friction;
+		}
+
+		double Contact::rolling(void) const
+		{
+			return m_rolling;
+		}
+		double Contact::rolling(double rolling)
+		{
+			return m_rolling = rolling;
+		}
+
+		double Contact::stiffness_ratio(void) const
+		{
+			return m_stiffness_ratio;
+		}
+		double Contact::stiffness_ratio(double stiffness_ratio)
+		{
+			return m_stiffness_ratio = stiffness_ratio;
+		}
+
 		//analysis
 		void Contact::check(void) const
 		{
+			if(m_rolling < 0) throw std::runtime_error("Contact: rolling resistance must be non-negative!");
+			if(m_friction < 0) throw std::runtime_error("Contact: friction must be non-negative!");
+			if(m_stiffness_ratio <= 0) throw std::runtime_error("Contact: tangential stiffness ratio must be positive!");
 			if(m_stiffness <= 0) throw std::runtime_error("Contact: stiffness must be positive!");
 			if(m_restitution <= 0 || m_restitution > 1) throw std::runtime_error("Contact: restitution must be in (0, 1]!");
 		}
