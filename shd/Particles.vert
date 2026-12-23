@@ -15,6 +15,13 @@ layout(std140, binding = 0) uniform camera { mat4 view, projection; };
 
 void main(void)
 {
+	//hidden
+	if(radius <= 0)
+	{
+		gl_PointSize = 1;
+		gl_Position = vec4(2, 2, 2, 1);
+		return;
+	}
 	//data
 	const vec4 xv = view * vec4(position, 1);
 	//particle

@@ -6,6 +6,7 @@
 //DEM
 #include "DEM/inc/Model.hpp"
 
+#include "DEM/inc/Draw/Grid.hpp"
 #include "DEM/inc/Draw/Engine.hpp"
 #include "DEM/inc/Draw/Particles.hpp"
 
@@ -25,7 +26,7 @@ namespace dem
 	namespace draw
 	{
 		//constructor
-		Engine::Engine(const Model* model) : m_playing{false}, m_show_fps{false}, m_step{0}, m_framerate{60}, m_model{model}, m_particles{nullptr}
+		Engine::Engine(const Model* model) : m_grid{nullptr}, m_playing{false}, m_show_fps{false}, m_draw_grid{false}, m_step{0}, m_framerate{60}, m_model{model}, m_particles{nullptr}
 		{
 			if(m_model->record_steps() == 0)
 			{
@@ -48,6 +49,7 @@ namespace dem
 		{
 			glfwSetTime(0);
 			float t1 = 0, t2;
+			m_scene->update();
 			while(!glfwWindowShouldClose(m_window))
 			{
 				//time
@@ -79,8 +81,15 @@ namespace dem
 		uint32_t Engine::step(uint32_t step)
 		{
 			m_step = step;
+			m_grid->step(step);
 			m_particles->step(step);
+			update_walls();
 			return m_step;
+		}
+
+		Particles* Engine::particles(void) const
+		{
+			return m_particles;
 		}
 
 		bool Engine::show_fps(void) const
@@ -90,6 +99,16 @@ namespace dem
 		bool Engine::show_fps(bool show_fps)
 		{
 			return m_show_fps = show_fps;
+		}
+
+		bool Engine::draw_grid(void) const
+		{
+			return m_draw_grid;
+		}
+		bool Engine::draw_grid(bool draw_grid)
+		{
+			m_grid->visible(draw_grid);
+			return m_draw_grid = draw_grid;
 		}
 
 		double Engine::framerate(void) const
@@ -136,6 +155,10 @@ namespace dem
 			//particles
 			m_particles = new Particles(m_model);
 			m_scene->add_object(m_particles);
+			//grid
+			m_grid = new Grid(m_model);
+			m_grid->visible(m_draw_grid);
+			m_scene->add_object(m_grid);
 			//bounding box
 			canvas::cameras::BoundingBox bounding_box;
 			bounding_box.reset();
@@ -178,11 +201,42 @@ namespace dem
 		{
 			//domain: particles and plane points
 			for(const walls::Plane* plane : m_model->planes()) bounding_box.insert_vertex(plane->point());
-			const float* x_min = bounding_box.min();
-			const float* x_max = bounding_box.max();
+			const uint32_t ns = m_model->record_steps();
+			const uint32_t np = uint32_t(m_model->particles().size());
 			//planes
 			for(const walls::Plane* plane : m_model->planes())
 			{
+				//domain in the plane frame (rotating planes: particles brought back to t = 0)
+				canvas::cameras::BoundingBox box = bounding_box;
+				const double* o = plane->omega();
+				if(o[0] != 0 || o[1] != 0 || o[2] != 0)
+				{
+					box.reset();
+					double R[9];
+					const double* xr = plane->center();
+					for(const walls::Plane* wall : m_model->planes()) box.insert_vertex(wall->point());
+					for(uint32_t j = 0; j < ns; j++)
+					{
+						plane->rotation(m_model->record_time(j), R);
+						for(uint32_t i = 0; i < np; i++)
+						{
+							const float* x = m_model->record_position(j, i);
+							const double r = m_model->particle(i)->radius();
+							const double d[] = {x[0] - xr[0], x[1] - xr[1], x[2] - xr[2]};
+							const double y[] = {
+								xr[0] + R[0] * d[0] + R[3] * d[1] + R[6] * d[2],
+								xr[1] + R[1] * d[0] + R[4] * d[1] + R[7] * d[2],
+								xr[2] + R[2] * d[0] + R[5] * d[1] + R[8] * d[2]};
+							const double y_min[] = {y[0] - r, y[1] - r, y[2] - r};
+							const double y_max[] = {y[0] + r, y[1] + r, y[2] + r};
+							box.insert_vertex(y_min);
+							box.insert_vertex(y_max);
+						}
+					}
+					box.repair();
+				}
+				const float* x_min = box.min();
+				const float* x_max = box.max();
 				//rotation e3 -> n (axis k, angle t)
 				const double* n = plane->normal();
 				const double* p = plane->point();
@@ -231,6 +285,8 @@ namespace dem
 				square->shift(xc);
 				square->color_fill({0.70f, 0.70f, 0.70f, 0.20f});
 				square->color_stroke({1.00f, 1.00f, 1.00f, 0.60f});
+				m_walls_matrix.push_back(square->model_matrix());
+				m_walls.push_back(square);
 				m_scene->add_object(square);
 			}
 		}
@@ -242,6 +298,24 @@ namespace dem
 			glfwSetWindowSizeCallback(m_window, callback_resize);
 			glfwSetCursorPosCallback(m_window, callback_position);
 			glfwSetMouseButtonCallback(m_window, callback_button);
+		}
+
+		//walls
+		void Engine::update_walls(void)
+		{
+			const double t = m_model->record_time(m_step);
+			for(uint32_t i = 0; i < m_walls.size(); i++)
+			{
+				const walls::Plane* plane = m_model->plane(i);
+				const double* o = plane->omega();
+				const double w = sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
+				if(w == 0) continue;
+				const double a = plane->angle(t) / w;
+				const double* c = plane->center();
+				const canvas::vec3 xc = {float(c[0]), float(c[1]), float(c[2])};
+				const canvas::vec3 tr = {float(a * o[0]), float(a * o[1]), float(a * o[2])};
+				m_walls[i]->model_matrix(canvas::mat4::rotation(xc, tr) * m_walls_matrix[i]);
+			}
 		}
 
 		//print
@@ -258,6 +332,13 @@ namespace dem
 			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
 			//playing
 			engine->m_playing = !engine->m_playing;
+		}
+		void Engine::update_draw_grid(GLFWwindow* window)
+		{
+			//data
+			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
+			//grid
+			engine->draw_grid(!engine->m_draw_grid);
 		}
 		void Engine::update_recording(GLFWwindow* window)
 		{
@@ -434,6 +515,8 @@ namespace dem
 			Engine* engine = (Engine*) glfwGetWindowUserPointer(window);
 			//play
 			if(shift && key == GLFW_KEY_P) update_playing(window);
+			//grid
+			else if(shift && key == GLFW_KEY_G) update_draw_grid(window);
 			//recording
 			else if(shift && key == GLFW_KEY_R) update_recording(window);
 			//step

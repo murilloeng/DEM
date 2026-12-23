@@ -20,11 +20,14 @@ namespace dem
 
 			//data
 			double mass(void) const;
+			double birth(double);
+			double birth(void) const;
 			double radius(void) const;
 			double density(void) const;
 
 			const double* force(void) const;
 			const double* position(void) const;
+			const double* position(const double*);
 			const double* velocity(void) const;
 			const double* velocity(const double*);
 
@@ -39,6 +42,7 @@ namespace dem
 		protected:
 			//data
 			double m_mass;
+			double m_birth;
 			double m_radius;
 			double m_density;
 			double m_force[3];

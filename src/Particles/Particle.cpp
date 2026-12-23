@@ -11,7 +11,7 @@ namespace dem
 	{
 		//constructor
 		Particle::Particle(const double* position, double radius, double density) :
-			m_mass{4 * M_PI * density * radius * radius * radius / 3}, m_radius{radius}, m_density{density}, m_force{0, 0, 0}, m_position{position[0], position[1], position[2]}, m_velocity{0, 0, 0}
+			m_mass{4 * M_PI * density * radius * radius * radius / 3}, m_birth{0}, m_radius{radius}, m_density{density}, m_force{0, 0, 0}, m_position{position[0], position[1], position[2]}, m_velocity{0, 0, 0}
 		{
 			return;
 		}
@@ -26,6 +26,14 @@ namespace dem
 		double Particle::mass(void) const
 		{
 			return m_mass;
+		}
+		double Particle::birth(void) const
+		{
+			return m_birth;
+		}
+		double Particle::birth(double birth)
+		{
+			return m_birth = birth;
 		}
 		double Particle::radius(void) const
 		{
@@ -42,6 +50,11 @@ namespace dem
 		}
 		const double* Particle::position(void) const
 		{
+			return m_position;
+		}
+		const double* Particle::position(const double* position)
+		{
+			for(unsigned i = 0; i < 3; i++) m_position[i] = position[i];
 			return m_position;
 		}
 		const double* Particle::velocity(void) const

@@ -1,6 +1,7 @@
 #pragma once
 
 //std
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -34,7 +35,9 @@ namespace dem
 			uint32_t step(void) const;
 
 			canvas::Color color(void) const;
+			canvas::Color color(uint32_t) const;
 			canvas::Color color(const canvas::Color&);
+			canvas::Color color(uint32_t, const canvas::Color&);
 
 		protected:
 			//draw
@@ -57,6 +60,7 @@ namespace dem
 			canvas::buffers::VAO m_vao;
 			canvas::buffers::VBO m_vbo;
 			canvas::shaders::Shader m_shader;
+			std::vector<canvas::Color> m_colors;
 		};
 	}
 }

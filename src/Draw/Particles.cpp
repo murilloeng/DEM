@@ -13,7 +13,7 @@ namespace dem
 	namespace draw
 	{
 		//constructor
-		Particles::Particles(const Model* model) : m_step{0}, m_model{model}, m_color{0.20f, 0.50f, 0.90f, 1.00f}, m_shader{"Particles"}
+		Particles::Particles(const Model* model) : m_step{0}, m_model{model}, m_color{0.20f, 0.50f, 0.90f, 1.00f}, m_shader{"Particles"}, m_colors(model->particles().size(), m_color)
 		{
 			//vbo setup
 			m_vbo.vertex_size(sizeof(Vertex));
@@ -50,9 +50,18 @@ namespace dem
 		{
 			return m_color;
 		}
+		canvas::Color Particles::color(uint32_t index) const
+		{
+			return m_colors[index];
+		}
 		canvas::Color Particles::color(const canvas::Color& color)
 		{
+			for(canvas::Color& c : m_colors) c = color;
 			return m_color = color;
+		}
+		canvas::Color Particles::color(uint32_t index, const canvas::Color& color)
+		{
+			return m_colors[index] = color;
 		}
 
 		//draw
@@ -65,33 +74,27 @@ namespace dem
 		}
 		void Particles::setup(void)
 		{
-			//data
-			const uint32_t np = uint32_t(m_model->particles().size());
-			//allocate
-			m_vbo.allocate(np);
-			Vertex* vbo_ptr = (Vertex*) m_vbo.data();
-			//radius and color
-			for(uint32_t i = 0; i < np; i++)
-			{
-				vbo_ptr[i].m_radius = float(m_model->particle(i)->radius());
-				vbo_ptr[i].m_color[0] = m_color[0];
-				vbo_ptr[i].m_color[1] = m_color[1];
-				vbo_ptr[i].m_color[2] = m_color[2];
-				vbo_ptr[i].m_color[3] = m_color[3];
-			}
+			m_vbo.allocate(uint32_t(m_model->particles().size()));
 		}
 		void Particles::update(void)
 		{
 			//data
 			const uint32_t np = m_vbo.vertex_count();
 			Vertex* vbo_ptr = (Vertex*) m_vbo.data();
-			//positions
+			const double t = m_model->record_time(m_step) + 0.5 * m_model->step();
+			//vertices: particles not born yet have zero radius (hidden)
 			for(uint32_t i = 0; i < np; i++)
 			{
 				const float* x = m_model->record_position(m_step, i);
-				vbo_ptr[i].m_position[0] = float(x[0]);
-				vbo_ptr[i].m_position[1] = float(x[1]);
-				vbo_ptr[i].m_position[2] = float(x[2]);
+				const particles::Particle* particle = m_model->particle(i);
+				vbo_ptr[i].m_position[0] = x[0];
+				vbo_ptr[i].m_position[1] = x[1];
+				vbo_ptr[i].m_position[2] = x[2];
+				vbo_ptr[i].m_color[0] = m_colors[i][0];
+				vbo_ptr[i].m_color[1] = m_colors[i][1];
+				vbo_ptr[i].m_color[2] = m_colors[i][2];
+				vbo_ptr[i].m_color[3] = m_colors[i][3];
+				vbo_ptr[i].m_radius = particle->birth() <= t ? float(particle->radius()) : 0.0f;
 			}
 			//transfer
 			m_vbo.transfer();

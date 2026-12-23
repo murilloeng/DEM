@@ -49,6 +49,8 @@ namespace dem
 		bool silent(void) const;
 
 		uint32_t record_steps(void) const;
+		double record_time(uint32_t) const;
+		const double* record_grid(uint32_t) const;
 		const float* record_position(uint32_t, uint32_t) const;
 
 		contacts::Contact& contact(void);
@@ -69,13 +71,19 @@ namespace dem
 		virtual void solve(void);
 		virtual void check(void);
 		virtual void setup(void);
+		virtual void finish(void);
 		virtual void update(void);
 		virtual void record_state(void);
+		virtual void update_walls(void);
+		virtual void insert_particles(void);
 
 	protected:
 		//contacts
 		void contact_grid(void);
+		void contact_cells(void);
 		void contact_forces(void);
+		void contact_bounds(double*, double*) const;
+		void contact_reorder(std::vector<double>&, uint32_t);
 
 	protected:
 		//data
@@ -84,16 +92,29 @@ namespace dem
 		double m_time_max;
 		double m_gravity[3];
 		bool m_silent;
+		uint32_t m_born;
 		uint32_t m_record;
 		uint32_t m_counter;
 		double m_cell_size;
 		double m_radius_max;
 		double m_cell_min[3];
+		uint32_t m_cell_axes[3];
 		uint32_t m_cell_count[3];
 		std::vector<uint32_t> m_cell_index;
 		std::vector<uint32_t> m_cell_start;
 		std::vector<uint32_t> m_cell_items;
+		std::vector<uint32_t> m_index;
+		std::vector<uint32_t> m_births;
+		std::vector<double> m_mass;
+		std::vector<double> m_force;
+		std::vector<double> m_walls;
+		std::vector<double> m_radius;
+		std::vector<double> m_buffer;
+		std::vector<double> m_position;
+		std::vector<double> m_velocity;
 		contacts::Contact m_contact;
+		std::vector<double> m_record_times;
+		std::vector<double> m_record_grids;
 		std::vector<float> m_record_positions;
 		std::vector<walls::Plane*> m_planes;
 		std::vector<particles::Particle*> m_particles;
